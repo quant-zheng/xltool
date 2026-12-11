@@ -1,131 +1,126 @@
-# xltool — 表格批量处理工具
+# xltool
 
-一个命令行工具，解决日常最烦的表格工作：**多表合并、去重、格式转换、数据概览**。
+**Stop cleaning spreadsheets by hand.**
 
-不需要打开 Excel，不需要写公式，一条命令跑完。
-
----
-
-## 为什么做这个
-
-每个月做报表都要重复同样的动作：把十几个部门的表合并、列名对不上、重复录入、
-有的列空着。手工做一次要一小时，还容易错。
-
-这个工具把这些步骤变成三条命令：
+`xltool` is a single-file CLI that does the four things that eat your week: merge tables, remove duplicates, convert formats, and report on data quality. No Excel. No formulas. Three commands.
 
 ```bash
-# 合并三个月的数据（自动对齐列名，标记来源文件）
-python xltool.py merge -i 一月.csv 二月.csv 三月.csv -o 汇总.xlsx
+# merge three months of export files (column names auto-aligned, source marked)
+python xltool.py merge -i jan.csv feb.csv mar.csv -o all.xlsx
 
-# 按订单号去重
-python xltool.py dedupe -i 汇总.xlsx -k 订单号 -o 去重后.xlsx
+# remove duplicates by business key
+python xltool.py dedupe -i all.xlsx -k order_id -o clean.xlsx
 
-# 看一眼数据质量（行数、缺失值、重复行）
-python xltool.py report -i 去重后.xlsx
+# quality report: rows, missing values, duplicate rows
+python xltool.py report -i clean.xlsx
 ```
 
 ---
 
-## 功能
+## Why this exists
 
-| 命令 | 作用 | 说明 |
-|---|---|---|
-| `merge` | 合并多个表格 | 自动对齐列名，不同文件缺的列自动补空，加一列 `__来源文件` |
-| `dedupe` | 去重 | 可指定关键列（如订单号），也可整行比较；可选保留第一条或最后一条 |
-| `convert` | 格式互转 | Excel ↔ CSV，自动处理中文编码（utf-8-sig / gbk） |
-| `report` | 数据概览 | 输出行数、列数、每列缺失值、重复行数 |
+Every month the same ritual: pull a dozen department spreadsheets, reconcile column names that don't match, find the same order entered twice, discover a column nobody filled in.
+
+Doing it by hand takes an hour and guarantees mistakes. `xltool` turns it into three commands and gives you the same numbers every time.
 
 ---
 
-## 安装
+## Commands
+
+| Command | What it does | Details |
+|---|---|---|
+| `merge` | Combine multiple tables | Aligns columns by name, fills missing columns with blanks, adds a `__source_file` column |
+| `dedupe` | Remove duplicates | By key column(s) or whole row; keep first or last |
+| `convert` | Format conversion | Excel ↔ CSV, handles CJK encodings (utf-8-sig / gbk) |
+| `report` | Data overview | Row/column counts, per-column missing values, duplicate rows |
+
+---
+
+## Install
 
 ```bash
 pip install pandas openpyxl
 ```
 
-只有一个依赖，装完就能用。Python 3.8 以上。
+One dependency. Python 3.8+.
 
 ---
 
-## 实际运行效果
+## What it looks like running
 
 ```
-$ python xltool.py merge -i 一月.csv 二月.csv 三月.csv -o 汇总.xlsx
-  读取 一月.csv                       44 行 × 5 列
-  读取 二月.csv                       52 行 × 6 列
-  读取 三月.csv                       44 行 × 5 列
+$ python xltool.py merge -i jan.csv feb.csv mar.csv -o all.xlsx
+  read jan.csv                        44 rows x 5 cols
+  read feb.csv                        52 rows x 6 cols
+  read mar.csv                        44 rows x 5 cols
 
-  合并完成：140 行 → 去重后 128 行（移除 12 行重复）
-  输出：汇总.xlsx
+  merged: 140 rows -> 128 after removing 12 exact duplicates
+  wrote all.xlsx
 
-$ python xltool.py dedupe -i 汇总.xlsx -k 订单号 -o 去重后.xlsx
-  按列 订单号去重：128 行 → 120 行（移除 8 行）
-  输出：去重后.xlsx
+$ python xltool.py dedupe -i all.xlsx -k order_id -o clean.xlsx
+  dedupe by order_id: 128 -> 120 rows (8 removed)
+  wrote clean.xlsx
 
-$ python xltool.py report -i 去重后.xlsx
+$ python xltool.py report -i clean.xlsx
 
-  文件：去重后.xlsx
-  规模：120 行 × 7 列
-  完整重复行：0
+  file: clean.xlsx
+  shape: 120 rows x 7 cols
+  exact duplicate rows: 0
 
-  列信息：
-    列名                        非空      缺失          类型
-    订单号                      120       0         str
-    客户                       120       0         str
-    产品                       120       0         str
-    数量                       120       0       int64
-    单价                       120       0       int64
-    __来源文件                   120       0         str
-    备注                        17     103         str
-```
-
----
-
-## 设计上的几个考虑
-
-**1. 列名不一致也能合并**
-
-一月和三月是 5 列，二月多了一列「备注」。`merge` 用 pandas 的 `concat(sort=False)`
-按列名对齐，缺的列自动补空，不会错位。
-
-**2. 中文编码自动识别**
-
-CSV 有 `utf-8-sig`、`gbk`、`utf-8` 三种常见编码，工具会依次尝试，不用手动指定。
-导出统一用 `utf-8-sig`，Excel 直接打开不乱码。
-
-**3. 去重分两层**
-
-- `merge` 时自动去掉**完全重复**的行（四次录入同一份数据的情况）
-- `dedupe` 再按**业务主键**（订单号）去重，能发现"同一订单被不同人录入两次"
-
-**4. 报错说人话**
-
-列名写错时，直接告诉你哪些列不存在、可用的列有哪些：
-
-```
-列不存在：订单编号
-可用列：订单号, 客户, 产品, 数量, 单价, __来源文件, 备注
+  columns:
+    name                    filled   missing   dtype
+    order_id                120      0         str
+    customer                120      0         str
+    product                 120      0         str
+    quantity                120      0         int64
+    unit_price              120      0         int64
+    __source_file           120      0         str
+    notes                   17       103       str
 ```
 
 ---
 
-## 目录结构
+## Design notes
+
+**1. Column sets don't have to match**
+
+January and March have 5 columns; February has a sixth (`notes`). `merge` aligns by column name via `concat(sort=False)`, so nothing shifts out of place.
+
+**2. CJK encodings handled**
+
+CSV files here come in `utf-8-sig`, `gbk`, and plain `utf-8`. The tool tries each in order, and writes `utf-8-sig` so Excel opens the output without mojibake.
+
+**3. Two layers of de-duplication**
+
+- `merge` drops **exact** duplicate rows (the "someone uploaded the same file twice" case)
+- `dedupe` then removes duplicates by **business key** (`order_id`), which catches the same order entered by two people
+
+**4. Errors that name the fix**
+
+```
+Column not found: order_no
+Available columns: order_id, customer, product, quantity, unit_price, __source_file, notes
+```
+
+---
+
+## Structure
 
 ```
 xltool/
-├── xltool.py           # 主程序（约 200 行，单文件）
+├── xltool.py           # main program (~200 lines, single file)
 ├── requirements.txt
-├── examples/           # 示例数据（三个月的销售表）
-└── make_examples.py    # 生成示例数据并跑一遍，用于验证
+├── examples/           # sample monthly sales data
+└── make_examples.py    # regenerates the sample data and runs the tool end to end
 ```
 
 ---
 
-## 还能扩展什么
+## Roadmap
 
-- 按列拆分：一个大表按「部门」拆成多个文件
-- 多表关联：按订单号把订单表和客户表 join 起来
-- 定时任务：每天自动合并前一天的数据并生成报表
+- Split one table into many by a column value
+- Join tables on a key (orders + customers)
+- Scheduled daily merge + report
 
 ---
 
